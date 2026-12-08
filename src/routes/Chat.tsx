@@ -28,6 +28,7 @@ import {
 import { clearWebChannelSession, getWebChannelContact, getWebChannelToken } from '@/services/webChannelAuth';
 import { withChosenDescriptions } from '@/lib/listReplies';
 import { takeTriggerKeywords } from '@/lib/triggerKeywords';
+import { formatDateSeparator, getLocalDayKey } from '@/lib/whatsapp';
 
 const PAGE_SIZE = 100;
 
@@ -381,14 +382,27 @@ export const Chat = () => {
         data-testid="messageList"
       >
         {loadingMore && <div className="py-1 text-center text-xs text-muted-foreground">Loading…</div>}
-        {displayed.map((message) => (
-          <MessageBubble
-            key={message.id}
-            message={message}
-            onSelectOption={handleSelectOption}
-            onShareLocation={location.isSupported && !location.isSharing ? location.share : undefined}
-          />
-        ))}
+        {displayed.map((message, index) => {
+          const dayKey = getLocalDayKey(message.inserted_at);
+          const previousDayKey = index > 0 ? getLocalDayKey(displayed[index - 1].inserted_at) : '';
+          const showDateSeparator = Boolean(dayKey && (index === 0 || dayKey !== previousDayKey));
+          const dateLabel = showDateSeparator ? formatDateSeparator(message.inserted_at) : '';
+
+          return (
+            <div key={message.id} className="contents">
+              {dateLabel && (
+                <div className="py-2 text-center text-xs text-muted-foreground" data-testid="dateSeparator" role="separator">
+                  {dateLabel}
+                </div>
+              )}
+              <MessageBubble
+                message={message}
+                onSelectOption={handleSelectOption}
+                onShareLocation={location.isSupported && !location.isSharing ? location.share : undefined}
+              />
+            </div>
+          );
+        })}
       </div>
 
       <footer className="flex flex-col gap-2 border-t px-4 py-3">

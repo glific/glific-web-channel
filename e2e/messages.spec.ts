@@ -130,6 +130,30 @@ const newestBubbleVisible = (page: Page) =>
   });
 
 test.describe("following the newest message", () => {
+  test("keeps one date separator when older pages meet the current history", async ({ page }) => {
+    const initial = Array.from({ length: 100 }, (_, i) => ({
+      id: i + 1,
+      body: `Current day message ${i + 1}`,
+      flow: "inbound",
+      inserted_at: new Date(Date.UTC(2026, 8, 2, 10, i)).toISOString(),
+    }));
+    const socket = await openChat(page, {
+      messages: initial,
+      loadMorePages: [[
+        { id: 101, body: "Previous day", flow: "inbound", inserted_at: "2026-09-01T12:00:00Z" },
+        { id: 102, body: "Boundary day", flow: "inbound", inserted_at: "2026-09-02T12:00:00Z" },
+      ]],
+    });
+    const list = page.getByTestId("messageList");
+    await list.evaluate((el) => {
+      el.scrollTop = 0;
+      el.dispatchEvent(new Event("scroll"));
+    });
+
+    await expect.poll(() => socket.payloadsFor("load_more")).toHaveLength(1);
+    await expect(page.getByTestId("dateSeparator")).toHaveCount(2);
+  });
+
   test("a reply that arrives while reading the newest message is shown in full", async ({
     page,
   }) => {

@@ -78,3 +78,65 @@ export const formatShortTime = (isoOrDate: string): string => {
   if (Number.isNaN(d.getTime())) return '';
   return timeFormatter.format(d);
 };
+
+type DateSeparatorOptions = {
+  now?: Date;
+  locale?: string;
+  timeZone?: string;
+};
+
+type CalendarDate = { year: number; month: number; day: number };
+
+const calendarDate = (date: Date, locale: string | undefined, timeZone: string | undefined): CalendarDate => {
+  const parts = new Intl.DateTimeFormat(locale, {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const value = (type: 'year' | 'month' | 'day') => Number(parts.find((part) => part.type === type)?.value);
+  return { year: value('year'), month: value('month'), day: value('day') };
+};
+
+const calendarDayNumber = (value: CalendarDate): number => Date.UTC(value.year, value.month - 1, value.day) / 86_400_000;
+
+const weekStart = (value: CalendarDate): number => {
+  const dayNumber = calendarDayNumber(value);
+  return dayNumber - ((dayNumber + 4) % 7); // Date.UTC(1970-01-01) was a Thursday; Sunday is zero.
+};
+
+/** Local-calendar day key used to decide where a conversation date separator belongs. */
+export const getLocalDayKey = (isoOrDate: string, options: Pick<DateSeparatorOptions, 'locale' | 'timeZone'> = {}): string => {
+  const date = new Date(isoOrDate);
+  if (Number.isNaN(date.getTime())) return '';
+  const value = calendarDate(date, options.locale, options.timeZone);
+  return `${value.year}-${String(value.month).padStart(2, '0')}-${String(value.day).padStart(2, '0')}`;
+};
+
+/** Human-readable local date label for a conversation separator. */
+export const formatDateSeparator = (isoOrDate: string, options: DateSeparatorOptions = {}): string => {
+  const date = new Date(isoOrDate);
+  if (Number.isNaN(date.getTime())) return '';
+
+  const { now = new Date(), locale, timeZone } = options;
+  const targetCalendar = calendarDate(date, locale, timeZone);
+  const nowCalendar = calendarDate(now, locale, timeZone);
+  const difference = calendarDayNumber(nowCalendar) - calendarDayNumber(targetCalendar);
+
+  if (difference === 0 || difference === 1) {
+    return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-difference, 'day');
+  }
+
+  const sameYear = targetCalendar.year === nowCalendar.year;
+  const sameWeek = weekStart(targetCalendar) === weekStart(nowCalendar);
+  if (sameYear && sameWeek) {
+    return new Intl.DateTimeFormat(locale, { timeZone, weekday: 'long', month: 'short', day: 'numeric' }).format(date);
+  }
+
+  return new Intl.DateTimeFormat(locale, {
+    timeZone,
+    month: 'long',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  }).format(date);
+};
