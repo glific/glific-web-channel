@@ -87,8 +87,10 @@ type DateSeparatorOptions = {
 
 type CalendarDate = { year: number; month: number; day: number };
 
-const calendarDate = (date: Date, locale: string | undefined, timeZone: string | undefined): CalendarDate => {
-  const parts = new Intl.DateTimeFormat(locale, {
+const calendarDate = (date: Date, timeZone: string | undefined): CalendarDate => {
+  // Keep calendar extraction parse-safe even when the display locale uses a
+  // non-Latin numbering system (for example fa-IR or bn-BD).
+  const parts = new Intl.DateTimeFormat('en-CA-u-ca-gregory-nu-latn', {
     timeZone,
     year: 'numeric',
     month: '2-digit',
@@ -109,7 +111,7 @@ const weekStart = (value: CalendarDate): number => {
 export const getLocalDayKey = (isoOrDate: string, options: Pick<DateSeparatorOptions, 'locale' | 'timeZone'> = {}): string => {
   const date = new Date(isoOrDate);
   if (Number.isNaN(date.getTime())) return '';
-  const value = calendarDate(date, options.locale, options.timeZone);
+  const value = calendarDate(date, options.timeZone);
   return `${value.year}-${String(value.month).padStart(2, '0')}-${String(value.day).padStart(2, '0')}`;
 };
 
@@ -119,8 +121,8 @@ export const formatDateSeparator = (isoOrDate: string, options: DateSeparatorOpt
   if (Number.isNaN(date.getTime())) return '';
 
   const { now = new Date(), locale, timeZone } = options;
-  const targetCalendar = calendarDate(date, locale, timeZone);
-  const nowCalendar = calendarDate(now, locale, timeZone);
+  const targetCalendar = calendarDate(date, timeZone);
+  const nowCalendar = calendarDate(now, timeZone);
   const difference = calendarDayNumber(nowCalendar) - calendarDayNumber(targetCalendar);
 
   if (difference === 0 || difference === 1) {

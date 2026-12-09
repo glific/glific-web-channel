@@ -62,7 +62,9 @@ export const Chat = () => {
   const [draft, setDraft] = useState('');
   const [connectionState, setConnectionState] = useState<'connecting' | 'open' | 'reconnecting'>('connecting');
   const [loadingMore, setLoadingMore] = useState(false);
-  const [reachedStart, setReachedStart] = useState(false);
+  const loadingMoreRef = useRef(false);
+  const loadMoreOffsetRef = useRef<number | null>(null);
+  const reachedStartRef = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
@@ -254,7 +256,8 @@ export const Chat = () => {
         initial.forEach((m) => seenIds.current.add(String(m.id)));
         setMessages(initial);
         setConnectionState('open');
-        setReachedStart(initial.length < PAGE_SIZE);
+        const initialReachedStart = initial.length < PAGE_SIZE;
+        reachedStartRef.current = initialReachedStart;
         // jump to the newest message after the first paint
         requestAnimationFrame(scrollToBottom);
         applyTriggerKeywords(channel);
@@ -276,20 +279,26 @@ export const Chat = () => {
   const handleScroll = () => {
     const el = listRef.current;
     if (el) followNewest.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_THRESHOLD_PX;
-    if (!el || el.scrollTop > 0 || loadingMore || reachedStart || !channelRef.current) return;
+    if (!el || el.scrollTop > 0 || loadingMoreRef.current || reachedStartRef.current || !channelRef.current) return;
 
+    const offset = messages.length;
+    if (loadMoreOffsetRef.current === offset) return;
+    loadMoreOffsetRef.current = offset;
+
+    loadingMoreRef.current = true;
     setLoadingMore(true);
     const previousHeight = el.scrollHeight;
 
-    pushLoadMore(channelRef.current, messages.length)
+    pushLoadMore(channelRef.current, offset)
       .then((older) => {
         if (older.length === 0) {
-          setReachedStart(true);
+          reachedStartRef.current = true;
           return;
         }
         const fresh = older.filter((m) => !seenIds.current.has(String(m.id)));
         fresh.forEach((m) => seenIds.current.add(String(m.id)));
-        setReachedStart(older.length < PAGE_SIZE);
+        const reachedStartNow = older.length < PAGE_SIZE;
+        reachedStartRef.current = reachedStartNow;
         setMessages((prev) => [...fresh, ...prev]);
         // preserve scroll position across the prepend
         requestAnimationFrame(() => {
@@ -297,7 +306,14 @@ export const Chat = () => {
           if (node) node.scrollTop = node.scrollHeight - previousHeight;
         });
       })
-      .finally(() => setLoadingMore(false));
+      .catch(() => {
+        // Allow retrying the same page after a failed request.
+        loadMoreOffsetRef.current = null;
+      })
+      .finally(() => {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      });
   };
 
   // An interactive option is answered as ordinary text, the way WhatsApp records one, so nothing

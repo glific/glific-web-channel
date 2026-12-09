@@ -29,6 +29,11 @@ describe('date separators', () => {
     expect(formatDateSeparator('2026-01-02T00:30:00Z', timezone)).toBe('yesterday');
   });
 
+  it('keeps day keys numeric for non-Latin display locales', () => {
+    const persian = { locale: 'fa-IR', timeZone: 'Asia/Tehran' };
+    expect(getLocalDayKey('2026-01-07T12:00:00Z', persian)).toBe('2026-01-07');
+  });
+
   it('returns an empty label for invalid timestamps', () => {
     expect(getLocalDayKey('not-a-date', options)).toBe('');
     expect(formatDateSeparator('not-a-date', options)).toBe('');
