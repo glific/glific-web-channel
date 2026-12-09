@@ -17,6 +17,8 @@ export interface ClientPush {
 export interface MockPhoenixOptions {
   /** The page of history the join replies with, oldest first. */
   messages?: unknown[];
+  /** Pages returned by successive `load_more` pushes, oldest first. */
+  loadMorePages?: unknown[][];
   /** Reply `{status: "error"}` to these events instead of "ok". */
   failOn?: string[];
 }
@@ -41,6 +43,7 @@ const CHANNEL_TOPIC = /^web_channel:/;
 export const mockPhoenix = async (page: Page, options: MockPhoenixOptions = {}): Promise<MockPhoenix> => {
   const pushes: ClientPush[] = [];
   const failing = new Set(options.failOn ?? []);
+  const loadMorePages = [...(options.loadMorePages ?? [])];
   let socket: WebSocketRoute | null = null;
   let joinedTopic: string | null = null;
 
@@ -60,6 +63,11 @@ export const mockPhoenix = async (page: Page, options: MockPhoenixOptions = {}):
       if (event === 'phx_join') {
         if (CHANNEL_TOPIC.test(topic)) joinedTopic = topic;
         return reply('ok', { messages: options.messages ?? [] });
+      }
+
+      if (event === 'load_more') {
+        pushes.push({ event, payload: payload ?? {} });
+        return reply('ok', { messages: loadMorePages.shift() ?? [] });
       }
 
       if (event === 'phx_leave') return reply('ok');
