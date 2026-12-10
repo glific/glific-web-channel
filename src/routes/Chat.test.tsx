@@ -7,6 +7,7 @@ import { uploadMedia } from '@/services/webChannelMedia';
 import {
   connectAndJoin,
   pushNewMediaMessage,
+  pushLoadMore,
   pushNewLocationMessage,
   pushNewMessage,
 } from '@/services/webChannelSocket';
@@ -660,5 +661,61 @@ describe('<Chat /> list replies', () => {
 
     expect(mockedNewMessage).toHaveBeenCalledWith(expect.anything(), 'Math');
     expect(await screen.findByTestId('chosenOption')).toHaveTextContent('Algebra and geometry');
+  });
+});
+
+describe('<Chat /> date separators', () => {
+  // Local wall-clock times, relative to the real today, so the labels hold in any timezone.
+  const daysAgo = (days: number, hour: number, minute = 0) => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, hour, minute).toISOString();
+  };
+
+  const text = (id: number, insertedAt: string) => ({
+    id,
+    body: `message ${id}`,
+    type: 'text',
+    flow: 'outbound',
+    inserted_at: insertedAt,
+  });
+
+  const separators = () => screen.getAllByTestId('dateSeparator').map((separator) => separator.textContent);
+
+  it('puts one separator above the first message of each day', async () => {
+    (connectAndJoin as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      socket: {},
+      channel: { id: 'ch' },
+      messages: [
+        text(1, daysAgo(1, 9)),
+        text(2, daysAgo(1, 23, 59)),
+        text(3, daysAgo(0, 0, 1)),
+        text(4, daysAgo(0, 0, 2)),
+      ],
+    });
+
+    await renderChat();
+
+    expect(separators()).toEqual(['Yesterday', 'Today']);
+  });
+
+  it('keeps a single separator for a day split across two loaded pages', async () => {
+    const page = Array.from({ length: 100 }, (_, i) => text(1000 + i, daysAgo(1, 10, i % 60)));
+    (connectAndJoin as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      socket: {},
+      channel: { id: 'ch' },
+      messages: page,
+    });
+    (pushLoadMore as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      text(1, daysAgo(9, 8)),
+      text(2, daysAgo(1, 7)),
+    ]);
+
+    await renderChat();
+    expect(separators()).toEqual(['Yesterday']);
+
+    fireEvent.scroll(screen.getByTestId('messageList'));
+
+    await waitFor(() => expect(screen.getAllByTestId('dateSeparator')).toHaveLength(2));
+    expect(separators()[1]).toBe('Yesterday');
   });
 });
