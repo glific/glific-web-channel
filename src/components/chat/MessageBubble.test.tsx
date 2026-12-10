@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
 import type { WebChannelMessage } from '@/services/webChannelSocket';
 import { MessageBubble } from './MessageBubble';
@@ -253,5 +253,130 @@ describe('<MessageBubble />', () => {
       expect(screen.queryByTestId('interactiveOption')).not.toBeInTheDocument();
       expect(screen.getByTestId('content')).toHaveTextContent('Coding');
     });
+  });
+});
+
+describe('<MessageBubble /> copying a message', () => {
+  const writeText = vi.fn(() => Promise.resolve());
+
+  beforeEach(() => {
+    writeText.mockClear();
+    writeText.mockImplementation(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const bubbleOf = (text: string) => screen.getByText(text).closest('[tabindex]') as HTMLElement;
+
+  // jsdom has no PointerEvent, so the pointer type a long press reads is set on a plain event.
+  const press = (element: Element, type: 'pointerdown' | 'pointermove' | 'pointerup', init: Record<string, unknown> = {}) => {
+    const event = new Event(type, { bubbles: true });
+    Object.assign(event, { pointerType: 'touch', clientX: 0, clientY: 0, ...init });
+    fireEvent(element, event);
+  };
+
+  it('offers Copy on a right-click, and copies the text as it was sent', async () => {
+    render(<MessageBubble message={message({ body: 'Your reference is *AB-123*', type: 'text' })} />);
+
+    fireEvent.contextMenu(bubbleOf('AB-123'));
+    fireEvent.click(screen.getByTestId('copyMessage'));
+
+    expect(writeText).toHaveBeenCalledWith('Your reference is *AB-123*');
+    expect(await screen.findByTestId('copyNotice')).toHaveTextContent('Copied');
+    expect(screen.queryByTestId('messageActions')).not.toBeInTheDocument();
+  });
+
+  it('opens on a long press, but not when the finger moves to scroll', () => {
+    vi.useFakeTimers();
+    render(<MessageBubble message={message({ body: 'hold me', type: 'text' })} />);
+
+    press(bubbleOf('hold me'), 'pointerdown');
+    press(bubbleOf('hold me'), 'pointermove', { clientY: 30 });
+    act(() => vi.advanceTimersByTime(600));
+    expect(screen.queryByTestId('messageActions')).not.toBeInTheDocument();
+
+    press(bubbleOf('hold me'), 'pointerdown');
+    act(() => vi.advanceTimersByTime(600));
+    expect(screen.getByTestId('messageActions')).toBeInTheDocument();
+  });
+
+  it('does not tap a quick reply when the long press over it ends', () => {
+    vi.useFakeTimers();
+    const onSelectOption = vi.fn();
+    render(
+      <MessageBubble
+        message={message({
+          flow: 'outbound',
+          body: 'Ready?',
+          interactive_content: { type: 'quick_reply', content: { type: 'text', text: 'Ready?' }, options: [{ type: 'text', title: 'Yes' }] },
+        })}
+        onSelectOption={onSelectOption}
+      />
+    );
+    const option = screen.getByTestId('interactiveOption');
+
+    press(option, 'pointerdown');
+    act(() => vi.advanceTimersByTime(600));
+    press(option, 'pointerup');
+    fireEvent.click(option);
+
+    expect(onSelectOption).not.toHaveBeenCalled();
+    expect(screen.getByTestId('messageActions')).toBeInTheDocument();
+  });
+
+  it('copies an interactive message\'s text, not its buttons', () => {
+    render(
+      <MessageBubble
+        message={message({
+          flow: 'outbound',
+          body: '',
+          interactive_content: { type: 'quick_reply', content: { type: 'text', text: 'Pick one' }, options: [{ type: 'text', title: 'Yes' }] },
+        })}
+      />
+    );
+
+    fireEvent.contextMenu(bubbleOf('Pick one'));
+    fireEvent.click(screen.getByTestId('copyMessage'));
+
+    expect(writeText).toHaveBeenCalledWith('Pick one');
+  });
+
+  it('offers nothing for a picture without a caption', () => {
+    const { container } = render(
+      <MessageBubble message={message({ type: 'image', body: '', media: { url: 'https://cdn.test/cat.png' } })} />
+    );
+
+    fireEvent.contextMenu(container.querySelector('img') as Element);
+
+    expect(screen.queryByTestId('messageActions')).not.toBeInTheDocument();
+  });
+
+  it('opens from the keyboard and returns focus to the message on Escape', () => {
+    render(<MessageBubble message={message({ body: 'keyboard', type: 'text' })} />);
+    const bubble = bubbleOf('keyboard');
+    bubble.focus();
+
+    fireEvent.keyDown(bubble, { key: 'F10', shiftKey: true });
+    expect(screen.getByTestId('copyMessage')).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByTestId('messageActions')).not.toBeInTheDocument();
+    expect(bubble).toHaveFocus();
+  });
+
+  it('falls back to selecting the text where the clipboard is refused', async () => {
+    writeText.mockImplementation(() => Promise.reject(new Error('NotAllowedError')));
+    const execCommand = vi.fn(() => true);
+    Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true });
+    render(<MessageBubble message={message({ body: 'old browser', type: 'text' })} />);
+
+    fireEvent.contextMenu(bubbleOf('old browser'));
+    fireEvent.click(screen.getByTestId('copyMessage'));
+
+    expect(await screen.findByTestId('copyNotice')).toHaveTextContent('Copied');
+    expect(execCommand).toHaveBeenCalledWith('copy');
   });
 });
