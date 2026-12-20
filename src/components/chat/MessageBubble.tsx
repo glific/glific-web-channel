@@ -1,6 +1,10 @@
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, CheckCheck, Download, FileText, MapPin } from 'lucide-react';
 
 import { ListMessage } from '@/components/chat/ListMessage';
+import { MessageActions } from '@/components/chat/MessageActions';
+import { useLongPress } from '@/hooks/useLongPress';
+import { copyText } from '@/lib/clipboard';
 import { interactiveOptions } from '@/lib/listReplies';
 import { cn } from '@/lib/utils';
 import { formatShortTime, whatsappToJsx } from '@/lib/whatsapp';
@@ -143,6 +147,12 @@ const StatusTicks = ({ status }: { status?: WebChannelMessage['status'] }) =>
     <CheckCheck className="size-3.5" aria-label="sent" data-testid="statusSent" />
   );
 
+const COPIED_NOTICE_MS = 1500;
+
+// The menu key, or Shift+F10, opens a bubble's actions from the keyboard, as a right-click would.
+const opensActions = (event: KeyboardEvent) =>
+  event.target === event.currentTarget && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'));
+
 // A lean single-conversation bubble in the WhatsApp visual style. Self-contained
 // (no staff ChatMessage coupling: no templates/managed-phone logic).
 export const MessageBubble = ({ message, onSelectOption, onShareLocation }: MessageBubbleProps) => {
@@ -156,23 +166,82 @@ export const MessageBubble = ({ message, onSelectOption, onShareLocation }: Mess
   const interactive = !isSent && message.interactive_content?.type ? message.interactive_content : null;
   const chosenDescription = isSent ? message.interactive_content?.description : undefined;
 
+  // The text as it was sent, WhatsApp markup included, the way WhatsApp copies it. An interactive
+  // message copies its body, not its buttons; a picture with no caption has nothing to copy.
+  const copyable = (interactive ? interactiveText(interactive, message.body) : message.body) ?? '';
+
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const bubbleRef = useRef<HTMLDivElement | null>(null);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const openActions = useCallback(() => {
+    if (copyable) setActionsOpen(true);
+  }, [copyable]);
+  const closeActions = useCallback((returnFocus: boolean) => {
+    setActionsOpen(false);
+    if (returnFocus) bubbleRef.current?.focus({ preventScroll: true });
+  }, []);
+  const longPress = useLongPress(openActions);
+
+  const handleCopy = async () => {
+    closeActions(true);
+    const copied = await copyText(copyable, contentRef.current);
+    setNotice(copied ? 'Copied' : 'Selected: use Copy from your browser');
+  };
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(null), COPIED_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   return (
     <div
       className={cn('flex w-full', isSent ? 'justify-end' : 'justify-start')}
       data-testid="webChannelMessage"
     >
       <div
+        ref={bubbleRef}
+        // Focusable only when there is something to copy, so the keyboard reaches its actions.
+        tabIndex={copyable ? 0 : undefined}
+        onKeyDown={(event) => {
+          if (!opensActions(event)) return;
+          event.preventDefault();
+          openActions();
+        }}
+        {...(copyable ? longPress : {})}
         className={cn(
           // WhatsApp's shape: a small radius, square at the top on the speaker's side.
-          'max-w-[75%] rounded-lg px-3 py-2 text-[15px] leading-snug shadow-sm',
+          'relative max-w-[75%] rounded-lg px-3 py-2 text-[15px] leading-snug shadow-sm',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          // On a phone a long press is the copy gesture, so it must not also start a text selection
+          // or Safari's callout; a mouse still selects as usual.
+          copyable && 'pointer-coarse:select-none [-webkit-touch-callout:none]',
           isSent
             ? 'rounded-tr-none bg-muted text-foreground ring-1 ring-foreground/10'
             : 'rounded-tl-none bg-card text-card-foreground ring-1 ring-foreground/10',
+          actionsOpen && 'ring-2 ring-primary',
           // Never narrower than its button reads as a bar, but no wider than its text needs.
           (interactive?.type === 'list' || interactive?.type === 'location_request_message') && 'min-w-56'
         )}
       >
-        <div className="break-words whitespace-pre-wrap" data-testid="content">
+        {actionsOpen && (
+          <MessageActions align={isSent ? 'end' : 'start'} onCopy={() => void handleCopy()} onClose={closeActions} />
+        )}
+        {notice && (
+          <span
+            role="status"
+            data-testid="copyNotice"
+            className={cn(
+              'absolute top-full z-10 mt-1 rounded-md bg-foreground px-2 py-1 text-xs whitespace-nowrap text-background shadow-md',
+              isSent ? 'right-0' : 'left-0'
+            )}
+          >
+            {notice}
+          </span>
+        )}
+        <div className="break-words whitespace-pre-wrap" data-testid="content" ref={contentRef}>
           {interactive ? (
             <InteractiveContent
               content={interactive}
