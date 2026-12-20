@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Mic, MoreVertical, Pause, Plus, Send, Square, Trash2 } from 'lucide-react';
 import type { Channel, Socket } from 'phoenix';
@@ -6,6 +6,7 @@ import type { Channel, Socket } from 'phoenix';
 import { Button } from '@/components/ui/button';
 import { AttachMenu, type AttachOption } from '@/components/chat/AttachMenu';
 import { ComposerInput } from '@/components/chat/ComposerInput';
+import { DateSeparator } from '@/components/chat/DateSeparator';
 import { MessageBubble } from '@/components/chat/MessageBubble';
 import { PendingAttachment } from '@/components/chat/PendingAttachment';
 import { ChatMenu } from '@/components/chat/ChatMenu';
@@ -15,6 +16,8 @@ import { cn } from '@/lib/utils';
 import { useAudioRecorder } from '@/hooks/useAudioRecorder';
 import { useLocationShare, type SharedLocation } from '@/hooks/useLocationShare';
 import { useMediaSend } from '@/hooks/useMediaSend';
+import { useToday } from '@/hooks/useToday';
+import { dayKey, formatDayLabel } from '@/lib/dates';
 import { CAMERA_ACCEPT, DOCUMENT_ACCEPT, GALLERY_ACCEPT } from '@/services/webChannelMedia';
 import {
   connectAndJoin,
@@ -58,6 +61,7 @@ export const Chat = () => {
 
   const [messages, setMessages] = useState<WebChannelMessage[]>([]);
   const displayed = useMemo(() => withChosenDescriptions(messages), [messages]);
+  const today = useToday();
   const [draft, setDraft] = useState('');
   const [connectionState, setConnectionState] = useState<'connecting' | 'open' | 'reconnecting'>('connecting');
   const [loadingMore, setLoadingMore] = useState(false);
@@ -381,14 +385,23 @@ export const Chat = () => {
         data-testid="messageList"
       >
         {loadingMore && <div className="py-1 text-center text-xs text-muted-foreground">Loading…</div>}
-        {displayed.map((message) => (
-          <MessageBubble
-            key={message.id}
-            message={message}
-            onSelectOption={handleSelectOption}
-            onShareLocation={location.isSupported && !location.isSharing ? location.share : undefined}
-          />
-        ))}
+        {/* Worked out over the whole list on every render, so a day split across two loaded pages
+            still gets one separator. */}
+        {displayed.map((message, index) => {
+          const day = dayKey(message.inserted_at);
+          const startsDay = !!day && (index === 0 || day !== dayKey(displayed[index - 1].inserted_at));
+
+          return (
+            <Fragment key={message.id}>
+              {startsDay && <DateSeparator label={formatDayLabel(message.inserted_at, today)} />}
+              <MessageBubble
+                message={message}
+                onSelectOption={handleSelectOption}
+                onShareLocation={location.isSupported && !location.isSharing ? location.share : undefined}
+              />
+            </Fragment>
+          );
+        })}
       </div>
 
       <footer className="flex flex-col gap-2 border-t px-4 py-3">
