@@ -146,8 +146,10 @@ describe('<Chat /> media, voice and location composers', () => {
         { type: 'image', url: hosted.url, content_type: 'image/png', caption: 'my cat' }
       )
     );
-    // the bubble appears once the server has it, and the composer is empty again
-    expect(await screen.findByRole('img')).toHaveAttribute('src', hosted.url);
+    // the bubble appears once the server has it, showing the local file because the stored url
+    // is not readable from the browser when the bucket is private; the composer is empty again
+    expect(await screen.findByRole('img')).toHaveAttribute('src', 'blob:preview');
+    expect(URL.createObjectURL).toHaveBeenLastCalledWith(file);
     await waitFor(() => expect(screen.queryByTestId('pendingAttachment')).not.toBeInTheDocument());
     expect(screen.getByTestId('composerInput')).toHaveValue('');
   });

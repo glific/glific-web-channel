@@ -41,7 +41,7 @@ const NOT_CONNECTED_ERROR = 'Not connected yet. Please try again in a moment.';
  */
 export const useMediaSend = (
   getChannel: () => Channel | null,
-  onSent: (media: OutboundMedia) => void
+  onSent: (media: OutboundMedia, file: File) => void
 ): MediaSend => {
   const [pending, setPending] = useState<PendingMedia | null>(null);
   const [status, setStatus] = useState<MediaSendStatus>('idle');
@@ -124,7 +124,7 @@ export const useMediaSend = (
       busy.current = false;
       setStatus('idle');
       setPendingMedia(null);
-      onSent(media);
+      onSent(media, current.file);
     },
     [getChannel, onSent]
   );

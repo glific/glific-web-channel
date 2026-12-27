@@ -123,12 +123,19 @@ export const Chat = () => {
 
   const getChannel = useCallback(() => channelRef.current, []);
 
+  // The stored url is not readable from the browser once the bucket is private, so the contact's
+  // own bubble shows the local file; history after a reload carries a signed link.
+  const sentFileUrls = useRef<string[]>([]);
+  useEffect(() => () => sentFileUrls.current.forEach((url) => URL.revokeObjectURL(url)), []);
+
   const handleMediaSent = useCallback(
-    (sent: OutboundMedia) => {
+    (sent: OutboundMedia, file: File) => {
+      const localUrl = URL.createObjectURL(file);
+      sentFileUrls.current.push(localUrl);
       appendLocal({
         body: sent.caption ?? '',
         type: sent.type,
-        media: { url: sent.url, content_type: sent.content_type },
+        media: { url: localUrl, content_type: sent.content_type },
       });
       setDraft('');
     },

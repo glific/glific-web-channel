@@ -54,6 +54,7 @@ describe('useMediaSend', () => {
       caption: 'my cat',
     });
     expect(onSent).toHaveBeenCalledTimes(1);
+    expect(onSent).toHaveBeenCalledWith(expect.objectContaining({ url: hosted.url }), file);
     // both halves acknowledged, so nothing is left to retry
     expect(result.current.pending).toBeNull();
     expect(result.current.status).toBe('idle');
